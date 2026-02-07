@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>天職探尋器 | VOCATION SEEKER</title>
+  <!-- 
+        ANNOTATION: 外部依賴
+        - Tailwind CSS: 用於快速開發美觀的介面。
+        - Google Fonts: 提供高品質的字體組合（Inter & Noto Sans TC）。
+        - Lucide React (UMD): 提供現代化的圖示庫。
+        - React & ReactDOM (UMD): 核心前端框架。
+        - Babel Standalone: 讓瀏覽器能直接解析 JSX 語法。
+        - Framer Motion: 提供流暢的動畫效果。
+    -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Noto+Sans+TC:wght@400;700;900&display=swap"
+    rel="stylesheet">
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <script src="https://unpkg.com/framer-motion@10.16.4/dist/framer-motion.js"></script>
+
+  <style>
+    /* 全域字體設定 */
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: #030712;
+      /* bg-gray-950 */
+    }
+
+    /* 淡入動畫 */
+    .animate-fade-in {
+      animation: fadeIn 0.5s ease-out forwards;
+    }
+
+    @keyframes fadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* 通知彈窗動畫 */
+    @keyframes bounce-in {
+      0% {
+        transform: translate(-50%, 100%) scale(0.5);
+        opacity: 0;
+      }
+
+      50% {
+        transform: translate(-50%, -20%) scale(1.05);
+        opacity: 1;
+      }
+
+      100% {
+        transform: translate(-50%, 0) scale(1);
+        opacity: 1;
+      }
+    }
+
+    .animate-bounce-in {
+      animation: bounce-in 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55) forwards;
+    }
+
+    /* 手機版滾動優化 */
+    ::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #374151;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // --- 圖示與動畫元件安全處理 ---
+    const getMotion = () => {
+      const target = window.Motion || window.FramerMotion || (window.framerMotion && window.framerMotion.Motion);
+      if (target) return target;
+      return {
+        motion: { div: "div", span: "span", button: "button", header: "header", p: "p", section: "section" },
+        AnimatePresence: ({ children }) => children
+      };
+    };
+
+    const { motion, AnimatePresence } = getMotion();
+
+    // SafeIcon: 使用 Lucide Vanilla 數據結構動態生成 SVG，避免 UMD 載入問題
+    const SafeIcon = ({ name, className = "w-5 h-5", ...props }) => {
+      try {
+        // 嘗試從 window.lucide.icons 取得圖示數據 (Lucide Vanilla UMD)
+        const iconData = window.lucide && window.lucide.icons && (window.lucide.icons[name] || window.lucide.icons[name.toLowerCase()]);
+
+        if (!iconData || !Array.isArray(iconData)) {
+          return <span className={className} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>📍</span>;
+        }
+
+        // 在最新版 Lucide Vanilla UMD 中，iconData 特徵是 [ [childTag, childAttrs], ... ]
+        const children = iconData;
+
+        // 建立 SVG 基礎屬性
+        const svgAttrs = {
+          xmlns: "http://www.w3.org/2000/svg",
+          width: "24",
+          height: "24",
+          viewBox: "0 0 24 24",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: "2",
+          strokeLinecap: "round",
+          strokeLinejoin: "round",
+          ...props,
+          className: `${className} lucide lucide-${name.toLowerCase()}`,
+          dangerouslySetInnerHTML: {
+            __html: children.map((item) => {
+              if (!Array.isArray(item) || item.length < 2) return '';
+              const [childTag, childAttrs] = item;
+              const attrStr = Object.entries(childAttrs)
+                .map(([k, v]) => `${k}="${v}"`)
+                .join(' ');
+              return `<${childTag} ${attrStr}></${childTag}>`;
+            }).join('')
+          }
+        };
+
+        return React.createElement('svg', svgAttrs);
+      } catch (e) {
+        console.error("SafeIcon Render Error", e);
+        return <span className={className}>📍</span>;
+      }
+    };
+
+    // --- 知識庫：蓋洛普 34 天賦全解 ---
+    const TALENT_DATA = {
+      // 執行力領域 (Executing)
+      '成就 (Achiever)': { domain: 'Executing', stat: 'strength', desc: '精力充沛，不知疲倦，享受忙碌與完成任務的滿足感。', jobs: ['專案經理', '創業家', '生產力教練'], keywords: ['完成', '達成', '清單', '清空', '忙碌', '產出', '加班', '成果', '衝刺', '目標', '效率', '做完', '執行', '動力', '不知疲倦'] },
+      '統籌 (Arranger)': { domain: 'Executing', stat: 'dexterity', desc: '組織能力強，能在混亂中理出頭緒，靈活調度資源。', jobs: ['活動策劃', '物流主管', '營運經理'], keywords: ['安排', '配置', '多工', '調配', '流程', '組織', '混亂', '效率', '資源', '協調', '調度', '整合', '最適化', '變動', '彈性'] },
+      '信仰 (Belief)': { domain: 'Executing', stat: 'constitution', desc: '擁有一套不變的核心價值觀，以此作為生活指引。', jobs: ['非營利組織負責人', '老師', '社會工作者'], keywords: ['價值', '信仰', '原則', '使命', '道德', '核心', '犧牲', '家庭', '奉獻', '長期', '意義', '堅持', '初衷', '精神', '倫理'] },
+      '公平 (Consistency)': { domain: 'Executing', stat: 'constitution', desc: '重視公平與準則，致力於建立一視同仁的規則。', jobs: ['合規官', '法務', '品質管理'], keywords: ['公平', '規則', '標準', '一視同仁', '程序', 'SOP', '平等', '平衡', '規律', '公正', '正義', '原則', '一致', '制度', '準則'] },
+      '審慎 (Deliberative)': { domain: 'Executing', stat: 'wisdom', desc: '決策嚴謹，善於識別潛在風險，行動前深思熟慮。', jobs: ['風險分析師', '法律審查', '資安專家'], keywords: ['風險', '審慎', '小心', '隱私', '地雷', '評估', '判斷', '謹慎', '冷靜', '屏障', '預防', '後果', '思考', '保留', '觀察'] },
+      '紀律 (Discipline)': { domain: 'Executing', stat: 'constitution', desc: '崇尚秩序與結構，喜歡制定流程與計畫並嚴格執行。', jobs: ['財務審計', '軟體工程師', '行政管理'], keywords: ['紀律', '結構', '計畫', '精確', '慣例', '順序', '準時', '細節', '流程', '控管', '整齊', '規範', '體制', '按部就班', '條理'] },
+      '專注 (Focus)': { domain: 'Executing', stat: 'intelligence', desc: '目標導向，能排除干擾，持續朝著既定方向前進。', jobs: ['研究員', '機師', '專業運動員'], keywords: ['專注', '方向', '優先', '軌道', '分心', '目標', '單一', '鎖定', '進度', '關鍵', '聚焦', '心流', '排除', '終點', '集中'] },
+      '責任 (Responsibility)': { domain: 'Executing', stat: 'constitution', desc: '對承諾極度重視，心理上會對未完成任務感到不安。', jobs: ['醫護人員', '核心主管', '信任顧問'], keywords: ['負責', '承諾', '信用', '義務', '託付', '心理負擔', '擁有權', '誠實', '交付', '守信', '答應', '各種', '名譽', '靠譜', '擔當'] },
+      '排難 (Restorative)': { domain: 'Executing', stat: 'dexterity', desc: '熱衷於解決問題，善於分析症狀並找出解決方案。', jobs: ['維修工程師', '急診醫生', '客戶支援專家'], keywords: ['解決', '修復', '出錯', '診斷', '挽救', '除錯', '復原', '改進', '破裂', '重啟', '問題', '障礙', '拯救', '治療', '改錯'] },
+
+      // 影響力領域 (Influencing)
+      '行動 (Activator)': { domain: 'Influencing', stat: 'dexterity', desc: '急於將想法付諸實行，認為行動才能帶來學習。', jobs: ['業務開發', '新創推手', '急診室調度'], keywords: ['行動', '開始', '現在', '推動', '不等待', '急', '衝', '啟動', '轉化', '催化', '上手', '實踐', '起頭', '發起', '速戰'] },
+      '統率 (Command)': { domain: 'Influencing', stat: 'strength', desc: '有強大氣場，不懼對抗，善於做出艱難決定。', jobs: ['軍警官員', 'CEO', '危機理經'], keywords: ['統率', '控制', '對抗', '直率', '掌舵', '領導', '威壓', '氣勢', '明確', '指令', '主導', '權力', '果斷', '接管', '魄力'] },
+      '溝通 (Communication)': { domain: 'Influencing', stat: 'charisma', desc: '善於將想法轉化為精彩的語言與故事，極具說服力。', jobs: ['主持人', '故事行銷師', '發言人'], keywords: ['溝通', '演講', '故事', '說服', '表達', '解釋', '比喻', '語言', '描述', '活力', '寫作', '分享', '呈現', '生動', '傳達'] },
+      '競爭 (Competition)': { domain: 'Influencing', stat: 'strength', desc: '以他人表現為基準，追求勝利與第一，痛恨失敗。', jobs: ['頂尖業務', '職業獵頭', '競技選手'], keywords: ['贏', '第一', '比較', '排名', '對手', '獎牌', '勝出', '分數', '優於', '超越', '冠軍', '競賽', '好勝', '領先', '戰勝'] },
+      '完美 (Maximizer)': { domain: 'Influencing', stat: 'strength', desc: '致力於將優勢發揮到極致，追求卓越而非修補弱點。', jobs: ['珠寶鑑定', '高階教練', '編輯'], keywords: ['完美', '優化', '卓越', '極致', '最好', '挑剔', '升級', '精緻', '轉化', '高峰', '優秀', '傑出', '不僅是', '更好', '頂尖'] },
+      '自信 (Self-Assurance)': { domain: 'Influencing', stat: 'charisma', desc: '對自己的判斷與能力深信不疑，擁有內在羅盤。', jobs: ['高風險投資家', '獨立開發者', '創作者'], keywords: ['自覺', '直覺', '確定', '把握', '內在', '信心', '判斷', '獨立', '無懼', '自主', '航向', '羅盤', '堅定', '相信', '風險'] },
+      '追求 (Significance)': { domain: 'Influencing', stat: 'charisma', desc: '渴望在他人眼中顯得重要，追求影響力與認可。', jobs: ['公眾人物', '品牌大使', '社會改革者'], keywords: ['認可', '重要', '追求', '名聲', '舞台', '曝光', '顯著', '獨特', '眼光', '關注', '重視', '影響', '榮譽', '評價', '焦點'] },
+      '取悅 (Woo)': { domain: 'Influencing', stat: 'charisma', desc: '熱愛結交新朋友，善於破冰與贏得他人的喜愛。', jobs: ['公關經理', '業務經理', '面試官'], keywords: ['陌生人', '破冰', '贏得', '交際', '朋友', '熱情', '魅力', '網絡', '搭橋', '說服', '社交', '人脈', '互動', '親和', '打動'] },
+
+      // 建立關係 (Relationship Building)
+      '適應 (Adaptability)': { domain: 'Relationship', stat: 'dexterity', desc: '活在當下，能隨機應變，面對突發狀況處之泰然。', jobs: ['急救員', '即興藝術家', '派遣人員'], keywords: ['適應', '彈性', '隨機', '變化', '流動', '轉向', '當下', '隨緣', '反應', '調整', '意外', '順勢', '變通', '臨時', '靈活'] },
+      '關聯 (Connectedness)': { domain: 'Relationship', stat: 'wisdom', desc: '相信萬物皆有關聯，能從宏觀角度看待事件意義。', jobs: ['哲學家', 'NGO工作者', '身心靈老師'], keywords: ['連結', '緣分', '宇宙', '整體', '巧合', '意義', '共通', '橋樑', '關聯', '命運', '循環', '網絡', '因果', '連鎖', '一體'] },
+      '伯樂 (Developer)': { domain: 'Relationship', stat: 'wisdom', desc: '善於發掘他人潛力，從他人的微小進步中獲滿足。', jobs: ['老師', '教練', '人資開發'], keywords: ['培育', '成長', '進度', '潛力', '投資', '指導', '進步', '耐心', '學員', '茁壯', '發掘', '養成', '看好', '鼓勵', '輔導'] },
+      '同理 (Empathy)': { domain: 'Relationship', stat: 'wisdom', desc: '能感同身受他人的情緒，善於理解他人的觀點。', jobs: ['諮商師', '護理師', '客服總管'], keywords: ['感受', '情緒', '理解', '共鳴', '體諒', '換位', '感受', '直覺', '眼淚', '傾聽', '心情', '將心比心', '包容', '溫暖', '感知'] },
+      '和諧 (Harmony)': { domain: 'Relationship', stat: 'wisdom', desc: '尋求共識，避免衝突，善於尋找雙方的共同點。', jobs: ['調解顧問', '中堅團隊開發', '秘書'], keywords: ['共識', '和平', '摩擦', '一致', '溝通', '避開衝突', '中間', '緩衝', '握手', '點頭', '調停', '協商', '讓步', '同意', '平靜'] },
+      '包容 (Includer)': { domain: 'Relationship', stat: 'charisma', desc: '接納度高，確保沒有人被遺漏，致力於擴大圈子。', jobs: ['多元文化推廣人', '團隊建立者', '志工主管'], keywords: ['包容', '接納', '外緣', '遺漏', '歡迎', '加入', '所有人', '不排斥', '大圓圈', '歸屬', '參與', '邀請', '孤單', '群體', '擴大'] },
+      '個別 (Individualization)': { domain: 'Relationship', stat: 'wisdom', desc: '對人的獨特性感興趣，能針對不同人量身打造方式。', jobs: ['選才顧問', '訂製化服務', '劇本作家'], keywords: ['獨特', '天性', '觀察', '量身', '區別', '個人', '組合', '配置', '多樣', '亮點', '特質', '風格', '差異', '專屬', '識別'] },
+      '積極 (Positivity)': { domain: 'Relationship', stat: 'charisma', desc: '充滿熱情與樂觀，能感染他人，讓團隊充滿活力。', jobs: ['幼教老師', '激勵員', '娛樂產業'], keywords: ['熱情', '樂觀', '快樂', '笑容', '讚美', '激勵', '陽光', '歡呼', '轉念', '幽默', '正向', '希望', '開心', '慶祝', '鼓舞'] },
+      '交往 (Relator)': { domain: 'Relationship', stat: 'wisdom', desc: '享受與少數人建立深厚關係，重視信任與親密感。', jobs: ['深度諮詢', '信任經紀人', '核心工作夥伴'], keywords: ['信任', '深度', '熟識', '親密', '老朋友', '私下', '真心', '真實', '揭露', '長久', '知己', '深交', '圈內', '互信', '誠懇'] },
+
+      // 戰略思維 (Strategic Thinking)
+      '分析 (Analytical)': { domain: 'Strategic', stat: 'intelligence', desc: '講求證據與邏輯，喜歡探究因果關係，思考嚴謹。', jobs: ['數據科學家', '經濟學家', '法醫'], keywords: ['分析', '數據', '邏輯', '證明', '原因', '事實', '模式', '資料', '思考', '嚴謹', '客觀', '驗證', '推導', '懷疑', '檢視'] },
+      '回顧 (Context)': { domain: 'Strategic', stat: 'wisdom', desc: '通過回顧過去來理解現在，善於從歷史汲取教訓。', jobs: ['歷史學者', '策略顧問', '傳統接班人'], keywords: ['歷史', '過去', '先前', '原本', '起源', '傳統', '背景', '檔案', '藍圖', '古老', '經驗', '來歷', '回憶', '足跡', '前人'] },
+      '前瞻 (Futuristic)': { domain: 'Strategic', stat: 'intelligence', desc: '受未來願景驅動，能生動地描繪出未來的美好景象。', jobs: ['趨勢分析師', '架構師', '設計領袖'], keywords: ['未來', '願景', '想像', '明天', '預測', '地標', '啟發', '景象', '跨越', '趨勢', '藍圖', '夢想', '可能性', '幾年後', '展望'] },
+      '理念 (Ideation)': { domain: 'Strategic', stat: 'intelligence', desc: '創意無限，著迷於點子，善於尋找事物間的連結。', jobs: ['廣告創意', '發明家', '理論學家'], keywords: ['創意', '點子', '發想', '翻轉', '連結', '概念', '腦力激盪', '複雜', '解釋', '新穎', '靈感', '有趣', '創新', '設計', '聯想'] },
+      '蒐集 (Input)': { domain: 'Strategic', stat: 'intelligence', desc: '充滿好奇心，喜歡收集資訊與物品，知識淵博。', jobs: ['策展人', '圖書館員', '資深編輯'], keywords: ['收集', '好奇', '資訊', '筆記', '收藏', '有趣', '累積', '儲存', '檔案', '搜尋', '閱讀', '保存', '工具', '知識', '研究'] },
+      '思維 (Intellection)': { domain: 'Strategic', stat: 'intelligence', desc: '喜歡獨處思考，享受智力活動，內省能力強。', jobs: ['作家', '研究學者', '心理學家'], keywords: ['思考', '腦部', '獨處', '散步', '智力', '深度', '問題', '本質', '內省', '大腦', '哲學', '沉思', '探討', '反思', '靜'] },
+      '學習 (Learner)': { domain: 'Strategic', stat: 'intelligence', desc: '熱愛學習過程本身，視學習為一種充滿活力的動力。', jobs: ['研究員', '技術顧問', '終身學習者'], keywords: ['學習', '新知', '課程', '初學者', '進步', '動機', '技巧', '過程', '好奇', '書籍', '教育', '成長', '上課', '研討', '學會'] },
+      '戰略 (Strategic)': { domain: 'Strategic', stat: 'intelligence', desc: '能迅速找出各種路徑與模式，在複雜局勢中選出方案。', jobs: ['戰略分析師', '執行長', '遊戲設計師'], keywords: ['戰略', '路徑', '路徑', '如果', '篩選', '模式', '地圖', '下一步', '佈局', '導航', '選擇', '方案', '策略', '因應', '手段'] }
+    };
+
+    // --- 天賦共鳴規則 (Resonance Rules) ---
+    const RESONANCE_RULES = {
+      Executing: {
+        name: '秩序共鳴',
+        iconName: 'Shield',
+        color: 'from-red-600 to-orange-600',
+        bonus: { constitution: 5, strength: 3 },
+        desc: '執行力領域的天賦達成共鳴，提升韌性與力量',
+        threshold: 2 // 至少需要 2 個該領域的 Lv5+ 天賦
+      },
+      Influencing: {
+        name: '影響共鳴',
+        iconName: 'Zap',
+        color: 'from-yellow-400 to-amber-600',
+        bonus: { charisma: 5, strength: 3 },
+        desc: '影響力領域的天賦達成共鳴，提升魅力與力量',
+        threshold: 2
+      },
+      Relationship: {
+        name: '連結共鳴',
+        iconName: 'Activity',
+        color: 'from-emerald-500 to-teal-600',
+        bonus: { wisdom: 5, charisma: 3 },
+        desc: '關係建立領域的天賦達成共鳴，提升洞察與魅力',
+        threshold: 2
+      },
+      Strategic: {
+        name: '策略共鳴',
+        iconName: 'Brain',
+        color: 'from-blue-500 to-indigo-600',
+        bonus: { intelligence: 5, wisdom: 3 },
+        desc: '戰略思維領域的天賦達成共鳴，提升智慧與洞察',
+        threshold: 2
+      }
+    };
+
+    // --- 擴充職業與書籍邏輯 (Vocation Database) ---
+    const VOCATION_MODELS = [
+      { name: "變革推動者 (Change Agent)", domains: ['Influencing', 'Strategic'], quote: "不只是看見未來，而是動員大家一起去創造它。", book: "《做自己的生命設計師》" },
+      { name: "願景實踐家 (Visionary Builder)", domains: ['Executing', 'Strategic'], quote: "將抽象的願景轉化為具體的系統與成果。", book: "《零到一》" },
+      { name: "社群核心 (Community Anchor)", domains: ['Relationship', 'Executing'], quote: "透過深厚的連結與穩健的執行，讓組織穩定且溫暖。", book: "《找到你的為什麼》" },
+      { name: "策略導師 (Strategic Mentor)", domains: ['Strategic', 'Relationship'], quote: "看穿每個人的獨特性與趨勢，引導他們走向巔峰。", book: "《發現我的天才》" },
+      { name: "秩序守護者 (Order Keeper)", domains: ['Executing', 'Relationship'], quote: "確保每個細節都符合正義與公平，讓社會運轉有序。", book: "《給予：華頓商學院最啟發人心的一堂課》" },
+      { name: "魅力傳教士 (Charismatic Catalyst)", domains: ['Influencing', 'Relationship'], quote: "用魅力感染人群，建立強大且充滿能量的社群結構。", book: "《影響力》" }
+    ];
+
+    // --- 模擬 AI 核心 2.0 (Intelligent Engine) ---
+    const AI_ENGINE = {
+      // 1. 本地規則引擎
+      analyzeStory: async (storyText, db = TALENT_DATA) => {
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            const lowerText = storyText.toLowerCase();
+            let foundTraits = [];
+
+            Object.entries(db).forEach(([name, data]) => {
+              let weight = 0;
+              data.keywords.forEach(kw => {
+                if (lowerText.includes(kw)) weight += 1.5;
+              });
+
+              // 額外規則：語意加權
+              if (weight > 0) {
+                // 如果文字長度較長，給予一些細節獎勵
+                if (storyText.length > 50) weight += 0.5;
+                foundTraits.push({
+                  skill: name,
+                  weight: weight + (Math.random() * 0.2), // 微小隨機值避免完全相同
+                  stat: data.stat,
+                  domain: data.domain
+                });
+              }
+            });
+
+            foundTraits.sort((a, b) => b.weight - a.weight);
+
+            // 移除隨機保底邏輯：如果沒抓到，就誠實回報空結果
+            if (foundTraits.length === 0) {
+              resolve([]);
+              return;
+            }
+
+            resolve(foundTraits.slice(0, 4));
+          }, 1500);
+        });
+      },
+
+      // 2. 外部 LLM 引擎 (Google Gemini) - 推薦使用 Flash 模型，速度快且免費額度高
+      callGeminiAPI: async (storyText, apiKey, db = TALENT_DATA) => {
+        // 使用 gemini-1.5-flash 模型，它是目前最經濟實惠且高效的選擇
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+
+        const skillList = Object.keys(db).join(', ');
+        const prompt = `
+          You are an expert Gallup StrengthsFinder analyst.
+          Analyze the user's story and identify the top 4 Gallup talents from this list: [${skillList}].
+          
+          Story: "${storyText}"
+
+          Return ONLY a JSON array with the identified talents. Each object in the array must have:
+          - "skill": The exact name of the talent from the provided list.
+          - "reason": A very short explanation (in Traditional Chinese) of why this talent matches.
+          - "weight": A confidence score (1-10).
+
+          Example output format:
+          [
+            {"skill": "成就 (Achiever)", "reason": "...", "weight": 9},
+            {"skill": "統籌 (Arranger)", "reason": "...", "weight": 7}
+          ]
+        `;
+
+        try {
+          const response = await fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }]
+            })
+          });
+
+          if (!response.ok) {
+            throw new Error(`API Error: ${response.status}`);
+          }
+
+          const data = await response.json();
+          const text = data.candidates[0].content.parts[0].text;
+
+          // 清理 JSON 字串 (移除 markdown code block 標記)
+          const jsonStr = text.replace(/```json/g, '').replace(/```/g, '').trim();
+          const result = JSON.parse(jsonStr);
+
+          // 轉換格式以符合系統需求
+          return result.map(item => ({
+            skill: item.skill,
+            weight: item.weight,
+            stat: db[item.skill]?.stat || 'strength',
+            domain: db[item.skill]?.domain || 'Executing'
+          }));
+
+        } catch (error) {
+          console.error("Gemini API Call Failed:", error);
+          throw new Error("AI 連線失敗，請檢查 API Key 或網路連線。");
+        }
+      },
+
+      recommendJob: (skills) => {
+        const skillEntries = Object.entries(skills);
+        if (skillEntries.length === 0) return { title: "潛力覺醒中...", desc: "請輸入故事以進行分析", book: "" };
+
+        // 計算領域分佈
+        const domainScores = { Executing: 0, Influencing: 0, Relationship: 0, Strategic: 0 };
+        skillEntries.forEach(([name, data]) => {
+          domainScores[data.domain] += data.level;
+        });
+
+        const sortedDomains = Object.entries(domainScores).sort((a, b) => b[1] - a[1]);
+        const d1 = sortedDomains[0][0];
+        const d2 = sortedDomains[1][0];
+
+        // 查找對應模型
+        const model = VOCATION_MODELS.find(m =>
+          (m.domains.includes(d1) && m.domains.includes(d2)) ||
+          (m.domains.includes(d1) && sortedDomains[1][1] === 0)
+        ) || VOCATION_MODELS[0];
+
+        // 提取最具代表性的天賦
+        const topSkill = skillEntries.sort((a, b) => b[1].level - a[1].level)[0][0];
+
+        return {
+          title: model.name,
+          desc: `${model.quote} 您的 ${topSkill} 天賦發揮了關鍵作用。`,
+          book: model.book
+        };
+      }
+    };
+
+    // --- 組件: 進度條 ---
+    const ProgressBar = ({ value, max, color = "bg-blue-500" }) => (
+      <div className="w-full bg-gray-700 rounded-full h-2.5 overflow-hidden">
+        <div className={`h-2.5 rounded-full ${color} transition-all duration-500 ease-out`} style={{ width: `${Math.min((value / max) * 100, 100)}%` }}></div>
+      </div>
+    );
+
+    // --- 組件: 雷達圖 (SVG) ---
+    const RadarChart = ({ stats }) => {
+      const size = 200;
+      const center = size / 2;
+      const radius = 70;
+      const maxVal = Math.max(20, ...Object.values(stats));
+
+      const axes = [
+        { label: 'STR', value: stats.strength, color: '#f87171' },
+        { label: 'DEX', value: stats.dexterity, color: '#facc15' },
+        { label: 'CON', value: stats.constitution, color: '#4ade80' },
+        { label: 'INT', value: stats.intelligence, color: '#60a5fa' },
+        { label: 'WIS', value: stats.wisdom, color: '#c084fc' },
+        { label: 'CHA', value: stats.charisma, color: '#f472b6' }
+      ];
+
+      const angleStep = (Math.PI * 2) / 6;
+
+      const points = axes.map((axis, i) => {
+        const angle = i * angleStep - Math.PI / 2;
+        const normalizedValue = (axis.value / maxVal) * radius;
+        const x = center + Math.cos(angle) * normalizedValue;
+        const y = center + Math.sin(angle) * normalizedValue;
+        return `${x},${y}`;
+      }).join(' ');
+
+      const renderGrid = () => {
+        return [0.33, 0.66, 1].map((scale, idx) => {
+          const gridPoints = axes.map((_, i) => {
+            const angle = i * angleStep - Math.PI / 2;
+            const r = radius * scale;
+            return `${center + Math.cos(angle) * r},${center + Math.sin(angle) * r}`;
+          }).join(' ');
+          return (
+            <polygon key={idx} points={gridPoints} fill="none" stroke="#374151" strokeWidth="1" strokeDasharray={idx < 2 ? "4 2" : "0"} />
+          );
+        });
+      };
+
+      return (
+        <div className="flex flex-col items-center justify-center p-2">
+          <div className="relative">
+            <svg width={size} height={size} className="overflow-visible">
+              {renderGrid()}
+              {axes.map((_, i) => {
+                const angle = i * angleStep - Math.PI / 2;
+                const x = center + Math.cos(angle) * radius;
+                const y = center + Math.sin(angle) * radius;
+                return <line key={i} x1={center} y1={center} x2={x} y2={y} stroke="#374151" strokeWidth="1" />;
+              })}
+              <polygon points={points} fill="rgba(99, 102, 241, 0.4)" stroke="#818cf8" strokeWidth="2" />
+              {axes.map((axis, i) => {
+                const angle = i * angleStep - Math.PI / 2;
+                const normalizedValue = (axis.value / maxVal) * radius;
+                const x = center + Math.cos(angle) * normalizedValue;
+                const y = center + Math.sin(angle) * normalizedValue;
+                const labelR = radius + 20;
+                const lx = center + Math.cos(angle) * labelR;
+                const ly = center + Math.sin(angle) * labelR;
+
+                return (
+                  <g key={i}>
+                    <circle cx={x} cy={y} r="3" fill={axis.color} />
+                    <text x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fill={axis.color} fontSize="10" fontWeight="bold">
+                      {axis.label}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        </div>
+      );
+    };
+
+    // --- 主程式: App 組件 ---
+    function App() {
+      const [stories, setStories] = useState([]);
+      const [inputStory, setInputStory] = useState("");
+      const [inputDate, setInputDate] = useState(new Date().toISOString().split('T')[0]);
+      const [isAnalyzing, setIsAnalyzing] = useState(false);
+      const [activeTab, setActiveTab] = useState('input');
+
+      const [skills, setSkills] = useState({});
+      const [stats, setStats] = useState({
+        strength: 10, dexterity: 10, constitution: 10,
+        intelligence: 10, wisdom: 10, charisma: 10
+      });
+      const [notification, setNotification] = useState(null);
+      const fileInputRef = useRef(null);
+
+      // 角色頁面狀態
+      const [showKwdMgmt, setShowKwdMgmt] = useState(false);
+      const [editingSkill, setEditingSkill] = useState(null);
+      const [newKwd, setNewKwd] = useState("");
+      const [hoveredSkill, setHoveredSkill] = useState(null);
+
+      // 新增狀態
+      const [talentDb, setTalentDb] = useState(TALENT_DATA);
+      const [apiKey, setApiKey] = useState("");
+
+      // UI 狀態優化
+      const [showKey, setShowKey] = useState(false);
+      const [sessionOnly, setSessionOnly] = useState(false);
+
+      useEffect(() => {
+        setHoveredSkill(null);
+      }, [activeTab]);
+
+      useEffect(() => {
+        const savedData = localStorage.getItem('vocation_seeker_data');
+        if (savedData) {
+          try {
+            const parsed = JSON.parse(savedData);
+            setStories(parsed.stories || []);
+            setSkills(parsed.skills || {});
+            setStats(parsed.stats || {
+              strength: 10, dexterity: 10, constitution: 10,
+              intelligence: 10, wisdom: 10, charisma: 10
+            });
+            if (parsed.inputStory) setInputStory(parsed.inputStory);
+            if (parsed.inputDate) setInputDate(parsed.inputDate);
+            if (parsed.apiKey) setApiKey(parsed.apiKey);
+
+            // 載入自定義的資料庫 (包含關鍵字變更)
+            if (parsed.talentDb) {
+              setTalentDb(parsed.talentDb);
+            } else if (parsed.customKeywords) {
+              // 相容舊版資料：將 customKeywords 合併回去
+              const mergedDb = { ...TALENT_DATA };
+              Object.entries(parsed.customKeywords).forEach(([skill, kws]) => {
+                if (mergedDb[skill]) {
+                  mergedDb[skill] = {
+                    ...mergedDb[skill],
+                    keywords: [...new Set([...mergedDb[skill].keywords, ...kws])]
+                  };
+                }
+              });
+              setTalentDb(mergedDb);
+            }
+          } catch (e) {
+            console.error("Data parse error", e);
+          }
+        }
+      }, []);
+
+      useEffect(() => {
+        // 儲存所有狀態，包含 talentDb 與 apiKey (僅當 sessionOnly 為 false 時儲存 Key)
+        const dataToSave = {
+          stories, skills, stats, inputStory, inputDate, talentDb
+        };
+
+        if (!sessionOnly) {
+          dataToSave.apiKey = apiKey;
+        }
+
+        localStorage.setItem('vocation_seeker_data', JSON.stringify(dataToSave));
+      }, [stories, skills, stats, inputStory, inputDate, apiKey, talentDb, sessionOnly]);
+
+      const showNotification = (msg, type = 'info') => {
+        setNotification({ msg, type });
+        setTimeout(() => setNotification(null), 3000);
+      };
+
+      const handleAnalyze = async () => {
+        if (!inputStory.trim()) {
+          showNotification("請輸入您的成就故事！", "error");
+          return;
+        }
+        setIsAnalyzing(true);
+        try {
+          let extractedTraits = [];
+
+          if (apiKey && apiKey.trim().length > 10) {
+            // 使用 Gemini API
+            extractedTraits = await AI_ENGINE.callGeminiAPI(inputStory, apiKey, talentDb);
+          } else {
+            // 使用本地關鍵字引擎
+            extractedTraits = await AI_ENGINE.analyzeStory(inputStory, talentDb);
+          }
+
+          const newSkills = { ...skills };
+          const newStats = { ...stats };
+
+          extractedTraits.forEach(trait => {
+            if (!newSkills[trait.skill]) {
+              newSkills[trait.skill] = { level: 1, exp: 0, stat: trait.stat, domain: trait.domain };
+            } else {
+              newSkills[trait.skill].exp += 50;
+              if (newSkills[trait.skill].exp >= 100) {
+                newSkills[trait.skill].level += 1;
+                newSkills[trait.skill].exp -= 100;
+                showNotification(`技能升級！ ${trait.skill} -> Lv.${newSkills[trait.skill].level}`, "success");
+              }
+            }
+            newStats[trait.stat] += 2;
+            newStats.strength += 1;
+          });
+
+          if (extractedTraits.length === 0) {
+            showNotification("賢者搖頭：故事中未偵測到明顯的天賦特質，請嘗試描述更多細節或關鍵行為。", "error");
+            return;
+          }
+
+          const newStory = {
+            id: Date.now(),
+            date: inputDate,
+            content: inputStory,
+            traits: extractedTraits.map(t => t.skill)
+          };
+
+          setSkills(newSkills);
+          setStats(newStats);
+          setStories([newStory, ...stories].sort((a, b) => new Date(b.date) - new Date(a.date)));
+          setInputStory("");
+          showNotification("萃取成功！勇者的潛力已注入天賦樹。", "success");
+          setActiveTab('tree');
+        } catch (error) {
+          console.error(error);
+          showNotification(`分析失敗：${error.message}`, "error");
+        } finally {
+          setIsAnalyzing(false);
+        }
+      };
+
+      const handleExport = () => {
+        const data = {
+          version: "1.3",
+          timestamp: new Date().toISOString(),
+          stories,
+          skills,
+          stats,
+          skills,
+          stats,
+          inputStory,
+          inputDate,
+          apiKey,
+          talentDb // 匯出時包含自定義的資料庫
+        };
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `vocation_seeker_backup_${new Date().toISOString().split('T')[0]}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showNotification("完整資料匯出成功！", "success");
+      };
+
+      const handleImportClick = () => fileInputRef.current?.click();
+
+      const handleFileChange = (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const importedData = JSON.parse(e.target.result);
+            if (!importedData.stories || !importedData.skills || !importedData.stats) {
+              throw new Error("無效的備份檔案格式：缺少必要欄位");
+            }
+            if (confirm(`警告：這將覆蓋現有進度！\n\n備份日期: ${new Date(importedData.timestamp).toLocaleDateString()}\n故事數量: ${importedData.stories.length}`)) {
+              setStories(importedData.stories);
+              setSkills(importedData.skills);
+              setStats(importedData.stats);
+              if (importedData.inputStory !== undefined) setInputStory(importedData.inputStory);
+              if (importedData.inputDate !== undefined) setInputDate(importedData.inputDate);
+
+              localStorage.setItem('vocation_seeker_data', JSON.stringify({
+                stories: importedData.stories,
+                skills: importedData.skills,
+                stats: importedData.stats,
+                inputStory: importedData.inputStory || "",
+                inputDate: importedData.inputDate || new Date().toISOString().split('T')[0],
+                apiKey: importedData.apiKey || "",
+                talentDb: importedData.talentDb || TALENT_DATA // 支援匯入既有的關鍵字資料庫
+              }));
+
+              if (importedData.apiKey) setApiKey(importedData.apiKey);
+              if (importedData.talentDb) setTalentDb(importedData.talentDb);
+
+              showNotification("資料還原成功！天賦樹與時間軸已更新。", "success");
+              setActiveTab('tree');
+            }
+          } catch (error) {
+            console.error("Import Error:", error);
+            showNotification(`匯入失敗：${error.message}`, "error");
+          }
+        };
+        reader.readAsText(file);
+        event.target.value = null;
+      };
+
+      const generateRandomExample = () => {
+        const examples = [
+          "在校慶活動中，我負責『統籌』整個食品攤位的動線與物資，面對突發的電力中斷，我冷靜地『分析』問題並協調備用電源，成功讓活動順利進行，大家都稱讚我的應變能力。",
+          "為了達成業績目標，我主動『溝通』並說服了猶豫不決的客戶。我發現自己很享受那種為了『競爭』第一名而全力衝刺的感覺，看到排名上升讓我充滿『成就』感。",
+          "朋友遇到低潮時，我總是能『同理』他的感受，並花時間陪伴傾聽。我喜歡觀察每個人『獨特』的特質，並思考如何將大家『連結』在一起，創造和諧的團隊氣氛。"
+        ];
+        const randomEx = examples[Math.floor(Math.random() * examples.length)];
+        setInputStory(randomEx);
+        showNotification("已填入範例故事！", "success");
+      };
+
+      const resetData = () => {
+        if (confirm("【危險操作】確定要刪除所有數據嗎？\n\n此操作將永久刪除所有成就故事與天賦樹進度。")) {
+          localStorage.removeItem('vocation_seeker_data');
+          setStories([]);
+          setSkills({});
+          setStats({ strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 });
+          setInputStory("");
+          setInputDate(new Date().toISOString().split('T')[0]);
+          setTalentDb(TALENT_DATA); // 重置為初始 TALENT_DATA
+          setApiKey(""); // 重置 API Key
+          showNotification("系統已重置至初始狀態。", "success");
+        }
+      };
+
+      const recommendedJob = useMemo(() => AI_ENGINE.recommendJob(skills), [skills]);
+
+      // --- 計算啟動的共鳴 (Active Resonances) ---
+      const activeResonances = useMemo(() => {
+        const domainCount = { Executing: [], Influencing: [], Relationship: [], Strategic: [] };
+
+        // 統計每個領域中 Lv5+ 的技能
+        Object.entries(skills).forEach(([name, data]) => {
+          if (data.level >= 5 && data.domain) {
+            domainCount[data.domain].push(name);
+          }
+        });
+
+        // 檢查哪些領域達到共鳴條件
+        const resonances = [];
+        Object.entries(domainCount).forEach(([domain, skillList]) => {
+          const rule = RESONANCE_RULES[domain];
+          if (rule && skillList.length >= rule.threshold) {
+            resonances.push({
+              domain,
+              ...rule,
+              skills: skillList
+            });
+          }
+        });
+
+        return resonances;
+      }, [skills]);
+
+      // --- 計算含共鳴加成的屬性 (Stats with Resonance Bonus) ---
+      const totalStats = useMemo(() => {
+        const baseStats = { ...stats };
+
+        // 應用共鳴加成
+        activeResonances.forEach(resonance => {
+          Object.entries(resonance.bonus).forEach(([stat, value]) => {
+            baseStats[stat] = (baseStats[stat] || 0) + value;
+          });
+        });
+
+        return baseStats;
+      }, [stats, activeResonances]);
+
+      // --- 子組件: 智慧型懸浮說明 (Smart Tooltip) ---
+      // 將組件移出 App 以確保生命週期穩定，防止重建導致的 Sticky bug
+      const SkillTooltip = ({ skill, anchorRect, activeResonances }) => {
+        const tooltipRef = useRef(null);
+        const [xOffset, setXOffset] = useState(0);
+        const info = talentDb[skill.name] || {
+          desc: "神秘天賦",
+          jobs: []
+        };
+
+        React.useLayoutEffect(() => {
+          if (tooltipRef.current) {
+            const rect = tooltipRef.current.getBoundingClientRect();
+            const padding = 15;
+            const screenWidth = window.innerWidth;
+
+            let offset = 0;
+            if (rect.left < padding) {
+              offset = padding - rect.left;
+            } else if (rect.right > screenWidth - padding) {
+              offset = screenWidth - padding - rect.right;
+            }
+            setXOffset(offset);
+          }
+        }, [skill.name]); // 當技能改變時重新計算
+
+        const resonance = activeResonances.find(res => res.skills.includes(skill.name));
+
+        return (
+          <motion.div
+            ref={tooltipRef}
+            initial={{ opacity: 0, y: 10, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            className="fixed z-[100] w-64 max-w-[85vw] bg-gray-950/95 backdrop-blur-xl border border-white/10 p-4 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.4)] pointer-events-none"
+            style={{
+              left: anchorRect.left + anchorRect.width / 2,
+              bottom: window.innerHeight - anchorRect.top + 15,
+              transform: `translateX(calc(-50% + ${xOffset}px))`
+            }}
+          >
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-[10px] text-indigo-400 font-bold uppercase tracking-widest">{skill.data.domain}</p>
+              <span className="text-[10px] text-gray-500 font-mono">LV.{skill.data.level}</span>
+            </div>
+            <h4 className="text-white font-black mb-1.5">{skill.name}</h4>
+            <p className="text-xs text-gray-300 leading-relaxed mb-3">{info.desc}</p>
+
+            {resonance && (
+              <div className="mb-3 flex items-center gap-2 bg-yellow-400/10 px-2 py-1.5 rounded-lg border border-yellow-400/20">
+                <SafeIcon name="Sparkles" className="w-3 h-3 text-yellow-400" />
+                <span className="text-[9px] text-yellow-300 font-bold">已湊齊共鳴：{resonance.name}</span>
+              </div>
+            )}
+
+            <div className="border-t border-white/5 pt-2 flex items-start gap-2">
+              <SafeIcon name="Briefcase" className="w-3 h-3 text-gray-500 mt-0.5" />
+              <p className="text-[9px] text-gray-400 leading-tight">
+                建議職業：<span className="text-gray-300">{info.jobs.join('、')}</span>
+              </p>
+            </div>
+
+            {/* 指向小箭頭 */}
+            <div
+              className="absolute top-full left-1/2 -mt-1 border-8 border-transparent border-t-gray-950/95"
+              style={{ transform: `translateX(calc(-50% - ${xOffset}px))` }}
+            ></div>
+          </motion.div>
+        );
+      };
+
+      // --- 主程式: App 組件 ---
+      // --- 子組件: 共鳴徽章 (Resonance Badge) ---
+      const ResonanceBadge = ({ resonance }) => {
+        return (
+          <motion.div
+            initial={{ scale: 0, rotate: -180 }}
+            animate={{ scale: 1, rotate: 0 }}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r ${resonance.color} shadow-lg border-2 border-white/20`}
+          >
+            <SafeIcon name={resonance.iconName} className="w-4 h-4 text-white animate-pulse" />
+            <div className="flex flex-col">
+              <span className="text-xs font-black text-white tracking-tight">{resonance.name}</span>
+              <span className="text-[9px] text-white/70">{resonance.skills.length} 個天賦共鳴中</span>
+            </div>
+          </motion.div>
+        );
+      };
+
+      // --- 子組件與渲染函式 ---
+      const NavBtn = ({ id, iconName, label, active, onClick }) => {
+        return (
+          <button onClick={onClick} className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-all duration-300 w-16 ${active ? 'text-white bg-gray-700/50 scale-110 shadow-[0_0_15px_rgba(255,255,255,0.1)]' : 'text-gray-500 hover:text-gray-300 hover:bg-gray-800'}`}>
+            <SafeIcon name={iconName} className={`w-5 h-5 ${active ? 'stroke-2' : 'stroke-1'}`} />
+            <span className="text-[10px] font-medium">{label}</span>
+          </button>
+        );
+      };
+
+      const StatRow = ({ label, value, iconName, color, barColor, desc }) => {
+        return (
+          <div className="group">
+            <div className="flex justify-between items-end mb-1">
+              <div className="flex items-center gap-2">
+                <SafeIcon name={iconName} className={`w-4 h-4 ${color}`} />
+                <span className="text-sm text-gray-300 font-bold">{label}</span>
+              </div>
+              <span className={`text-xl font-black ${color} group-hover:scale-110 transition-transform`}>{value}</span>
+            </div>
+            <div className="w-full bg-gray-900 rounded-full h-2 mb-1">
+              <div className={`h-2 rounded-full ${barColor} shadow-[0_0_10px_currentColor] transition-all duration-1000`} style={{ width: `${Math.min(value, 100)}%`, opacity: 0.8 }}></div>
+            </div>
+            <p className="text-[10px] text-gray-600 text-right">{desc}</p>
+          </div>
+        );
+      };
+
+      const renderInputSection = () => (
+        <div className="space-y-6 animate-fade-in">
+          <div className="bg-gradient-to-br from-indigo-900 to-purple-900 p-6 rounded-2xl shadow-xl border border-indigo-700">
+            <h2 className="text-xl font-bold text-white mb-2 flex items-center gap-2">
+              <SafeIcon name="Scroll" className="w-5 h-5 text-yellow-400" /> 撰寫您的傳奇
+            </h2>
+            <p className="text-gray-300 text-sm mb-4">輸入您的成就故事，AI 賢者將依據蓋洛普模型萃取您的潛力。</p>
+            <div className="mb-4">
+              <label className="block text-gray-400 text-xs mb-1">發生時間</label>
+              <input type="date" value={inputDate} onChange={(e) => setInputDate(e.target.value)} className="w-full bg-gray-800 text-white p-3 rounded-lg border border-gray-600 focus:outline-none focus:border-indigo-500" />
+            </div>
+            <textarea value={inputStory} onChange={(e) => setInputStory(e.target.value)} placeholder="例：在專案期限緊迫時，我主動『安排』了每個人的任務..." className="w-full h-40 bg-gray-800 text-white p-4 rounded-lg border border-gray-600 focus:outline-none focus:border-indigo-500 mb-2 resize-none" />
+            <div className="flex justify-end mb-4">
+              <button onClick={generateRandomExample} className="text-xs text-indigo-300 hover:text-indigo-100 flex items-center gap-1 hover:underline transition-all">
+                <SafeIcon name="Dice5" className="w-3 h-3" /> 沒靈感？產生範例故事
+              </button>
+            </div>
+            <button onClick={handleAnalyze} disabled={isAnalyzing} className={`w-full py-4 rounded-xl font-bold text-lg flex items-center justify-center gap-2 transition-all ${isAnalyzing ? 'bg-gray-600 cursor-not-allowed' : 'bg-gradient-to-r from-yellow-500 to-orange-600 hover:from-yellow-400 hover:to-orange-500 text-white shadow-lg hover:shadow-orange-500/50'}`}>
+              {isAnalyzing ? <><div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> 賢者詠唱中...</> : <><SafeIcon name="Sparkles" className="w-5 h-5" /> 開始萃取天賦</>}
+            </button>
+          </div>
+        </div>
+      );
+
+      const renderSkillTree = () => {
+        const domainColors = {
+          Executing: 'from-red-600 to-orange-600',
+          Influencing: 'from-yellow-400 to-amber-600',
+          Relationship: 'from-emerald-500 to-teal-600',
+          Strategic: 'from-blue-500 to-indigo-600'
+        };
+
+        const getSkillShape = (level) => {
+          if (level >= 10) return "clip-path-star";
+          if (level >= 5) return "rounded-lg rotate-45";
+          return "rounded-full";
+        };
+
+        // 檢查技能是否在共鳴中
+        const isResonating = (skillName) => {
+          return activeResonances.some(res => res.skills.includes(skillName));
+        };
+
+        return (
+          <div className="space-y-4 animate-fade-in relative pb-10 pt-12">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <SafeIcon name="Brain" className="w-6 h-6 text-pink-500" /> 靈魂天賦樹
+              </h2>
+              {activeResonances.length > 0 && (
+                <div className="flex items-center gap-1">
+                  <SafeIcon name="Sparkles" className="w-4 h-4 text-yellow-400 animate-pulse" />
+                  <span className="text-xs text-yellow-400 font-bold">{activeResonances.length} 共鳴</span>
+                </div>
+              )}
+            </div>
+
+            {/* 顯示啟動的共鳴 */}
+            {activeResonances.length > 0 && (
+              <div className="flex flex-wrap gap-3 mb-4">
+                {activeResonances.map(resonance => (
+                  <ResonanceBadge key={resonance.domain} resonance={resonance} />
+                ))}
+              </div>
+            )}
+            {Object.keys(skills).length === 0 ? (
+              <div className="text-center py-20 bg-gray-900/40 rounded-3xl border border-dashed border-gray-700">
+                <SafeIcon name="Brain" className="w-12 h-12 text-gray-700 mx-auto mb-4 opacity-50" />
+                <p className="text-gray-600 italic">尚未覺醒任何天賦...<br />前往「萃取」撰寫您的第一個成就吧！</p>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-6 py-4">
+                  {Object.entries(skills).map(([name, data]) => {
+                    const info = talentDb[name] || { desc: "神秘天賦", jobs: [] };
+                    const size = Math.min(60 + data.level * 4, 100);
+                    return (
+                      <motion.div
+                        key={name}
+                        initial={{ scale: 0.8, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        whileHover={{ y: -5 }}
+                        className="flex flex-col items-center group relative"
+                        onMouseEnter={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setHoveredSkill({
+                            name,
+                            data,
+                            rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height }
+                          });
+                        }}
+                        onMouseLeave={() => setHoveredSkill(null)}
+                      >
+                        {/* RPG 節點 */}
+                        <div className={`relative flex items-center justify-center transition-all duration-500 ${data.level >= 5 ? 'animate-pulse' : ''}`} style={{ width: size, height: size }}>
+                          {/* 共鳴特效 */}
+                          {isResonating(name) && (
+                            <div className="absolute inset-0 animate-ping opacity-75">
+                              <div className={`w-full h-full bg-gradient-to-br ${domainColors[data.domain]} rounded-full blur-md`}></div>
+                            </div>
+                          )}
+
+                          {/* 光環 */}
+                          <div className={`absolute inset-0 bg-gradient-to-br ${domainColors[data.domain]} ${isResonating(name) ? 'opacity-60 blur-2xl' : 'opacity-20 blur-xl'} group-hover:opacity-60 transition-opacity`}></div>
+
+                          {/* 核心形狀 */}
+                          <div className={`w-full h-full bg-gradient-to-br ${domainColors[data.domain]} shadow-lg flex items-center justify-center border-2 ${isResonating(name) ? 'border-white/60 shadow-2xl' : 'border-white/20'} overflow-hidden ${getSkillShape(data.level)}`}>
+                            {data.level >= 10 ? (
+                              <SafeIcon name="Star" className="w-1/2 h-1/2 text-white fill-white shadow-white" />
+                            ) : data.level >= 5 ? (
+                              <SafeIcon name="Hexagon" className="w-1/2 h-1/2 text-white -rotate-45" />
+                            ) : (
+                              <div className="w-3 h-3 bg-white rounded-full"></div>
+                            )}
+                          </div>
+
+                          {/* 共鳴標記 */}
+                          {isResonating(name) && (
+                            <div className="absolute -bottom-1 -left-1 bg-yellow-400 rounded-full p-0.5 border-2 border-gray-950 shadow-lg">
+                              <SafeIcon name="Sparkles" className="w-2.5 h-2.5 text-gray-950" />
+                            </div>
+                          )}
+
+                          {/* 等級徽章 */}
+                          <div className="absolute -top-1 -right-1 bg-white text-gray-950 text-[10px] font-black px-1.5 rounded-full border-2 border-gray-950">
+                            {data.level}
+                          </div>
+                        </div>
+
+                        <span className="mt-3 font-bold text-white text-[12px] text-center">{name.split(' (')[0]}</span>
+                        <div className="w-16 mt-1">
+                          <ProgressBar value={data.exp} max={100} color={data.domain === 'Strategic' ? 'bg-blue-400' : data.domain === 'Influencing' ? 'bg-yellow-400' : data.domain === 'Relationship' ? 'bg-emerald-400' : 'bg-red-400'} />
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+
+                <motion.div
+                  initial={{ y: 20, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  className="mt-8 bg-gradient-to-br from-indigo-900/80 via-purple-900/80 to-pink-900/80 p-6 rounded-3xl border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.5)] backdrop-blur-xl relative overflow-hidden"
+                >
+                  <div className="absolute top-0 right-0 p-4 opacity-10">
+                    <SafeIcon name="Briefcase" className="w-20 h-20 text-white" />
+                  </div>
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="p-2 bg-white/10 rounded-lg">
+                      <SafeIcon name="Sparkles" className="w-6 h-6 text-yellow-400" />
+                    </div>
+                    <h3 className="font-black text-xl text-white tracking-tight">天職啟示錄</h3>
+                  </div>
+                  <div className="space-y-4">
+                    <div>
+                      <span className="text-xs text-indigo-300 font-bold uppercase tracking-widest">您的天職方向</span>
+                      <p className="text-2xl font-black text-white leading-tight mt-1">{recommendedJob.title}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-indigo-300 font-bold uppercase tracking-widest">賢者遺策</span>
+                      <p className="text-sm text-gray-200 leading-relaxed mt-1 italic">「{recommendedJob.desc}」</p>
+                    </div>
+                    {recommendedJob.book && (
+                      <div className="inline-flex items-center gap-2 bg-black/20 px-3 py-1.5 rounded-full border border-white/5">
+                        <SafeIcon name="BookOpen" className="w-3 h-3 text-pink-400" />
+                        <span className="text-[10px] text-pink-100 font-medium">建議閱讀：{recommendedJob.book}</span>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              </>
+            )}
+
+            {/* CSS Clip-Path */}
+            <style>{`
+              .clip-path-star {
+                clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+              }
+            `}</style>
+          </div>
+        );
+      };
+
+      const renderTimeline = () => {
+        const handleEditStory = (story) => {
+          setInputStory(story.content);
+          setInputDate(story.date);
+          // 移除舊故事
+          const newStories = stories.filter(s => s.id !== story.id);
+          setStories(newStories);
+          // 扣除該故事帶來的經驗值 (簡化版：不扣除等級，只扣除故事記錄，讓使用者重新分析)
+          setActiveTab('input');
+          showNotification("已載入故事內容，請修改後重新萃取。", "info");
+        };
+
+        return (
+          <div className="space-y-6 animate-fade-in pb-10">
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <SafeIcon name="History" className="w-6 h-6 text-blue-400" /> 英雄紀年表
+              </h2>
+              <span className="text-[10px] text-gray-500 uppercase tracking-widest">{stories.length} 則傳奇故事</span>
+            </div>
+
+            <div className="relative pl-8 border-l-2 border-indigo-900/50 space-y-8 py-4">
+              {stories.map((story, idx) => (
+                <motion.div
+                  key={story.id}
+                  initial={{ x: -20, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  transition={{ delay: idx * 0.1 }}
+                  className="relative"
+                >
+                  {/* 節點點 */}
+                  <div className="absolute -left-[41px] top-1.5 z-10 w-5 h-5 bg-gray-950 rounded-full border-4 border-indigo-500 shadow-[0_0_10px_rgba(99,102,241,0.5)]"></div>
+
+                  <div className="bg-gray-800/40 p-5 rounded-3xl border border-gray-700 hover:border-indigo-500/50 transition-colors group relative">
+                    {/* 編輯按鈕 */}
+                    <button
+                      onClick={() => handleEditStory(story)}
+                      className="absolute top-4 right-4 p-2 bg-gray-700/50 rounded-lg text-gray-400 hover:text-white hover:bg-indigo-600 transition-all opacity-0 group-hover:opacity-100"
+                      title="編輯並重新分析"
+                    >
+                      <SafeIcon name="Edit3" className="w-4 h-4" />
+                    </button>
+
+                    <div className="flex justify-between items-start mb-2 pr-10">
+                      <span className="text-indigo-400 font-mono text-xs font-bold bg-indigo-900/30 px-2 py-0.5 rounded-lg">{story.date}</span>
+                      <div className="flex -space-x-1">
+                        {story.traits.slice(0, 3).map(trait => (
+                          <div key={trait} className={`w-3 h-3 rounded-full border border-gray-900 ${talentDb[trait]?.domain === 'Strategic' ? 'bg-blue-400' : talentDb[trait]?.domain === 'Influencing' ? 'bg-yellow-400' : talentDb[trait]?.domain === 'Relationship' ? 'bg-emerald-400' : talentDb[trait]?.domain === 'Executing' ? 'bg-red-400' : 'bg-gray-500'}`} title={trait}></div>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-sm text-gray-200 leading-relaxed font-light">{story.content}</p>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {story.traits.map(trait => (
+                        <span key={trait} className="text-[9px] bg-gray-900 text-gray-400 px-2 py-1 rounded-md border border-gray-800">#{trait.split(' (')[0]}</span>
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      const renderCharacter = () => {
+        const handleAddKwd = () => {
+          if (!newKwd.trim() || !editingSkill) return;
+          if (TALENT_DATA[editingSkill]) {
+            TALENT_DATA[editingSkill].keywords = [...new Set([...TALENT_DATA[editingSkill].keywords, newKwd.trim()])];
+            setNewKwd("");
+            showNotification(`已為 ${editingSkill} 新增關鍵字`, "success");
+          }
+        };
+
+        return (
+          <div className="space-y-6 animate-fade-in pb-20">
+            <header className="flex justify-between items-center">
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <SafeIcon name="User" className="w-6 h-6 text-yellow-500" /> 勇者狀態
+              </h2>
+              <div className="flex gap-2">
+                <button onClick={handleExport} className="p-2 bg-gray-800 rounded-lg text-gray-400 hover:text-white" title="匯出"><SafeIcon name="Download" className="w-4 h-4" /></button>
+                <button onClick={handleImportClick} className="p-2 bg-gray-800 rounded-lg text-gray-400 hover:text-white" title="匯入"><SafeIcon name="Upload" className="w-4 h-4" /></button>
+              </div>
+            </header>
+
+            {/* 角色卡片 */}
+            <div className="bg-gradient-to-br from-gray-900 to-black p-6 rounded-[2rem] border border-gray-800 shadow-2xl relative overflow-hidden group">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 blur-3xl rounded-full -mr-16 -mt-16"></div>
+
+              <div className="flex items-center gap-4 mb-8">
+                <div className="w-16 h-16 bg-gradient-to-tr from-indigo-600 to-pink-600 rounded-2xl flex items-center justify-center shadow-lg transform group-hover:rotate-12 transition-transform">
+                  <SafeIcon name="User" className="w-8 h-8 text-white" />
+                </div>
+                <div>
+                  <h3 className="text-2xl font-black text-white tracking-tighter">無名勇者</h3>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="text-[10px] bg-indigo-500 text-white px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">{recommendedJob.title || "初出茅廬"}</span>
+                    <span className="text-[10px] text-gray-500">LV.{Object.values(skills).reduce((a, b) => a + b.level, 0)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <RadarChart stats={totalStats} />
+
+              <div className="grid grid-cols-2 gap-4 mt-8">
+                <StatRow label="STR" value={totalStats.strength} iconName="Swords" color="text-red-400" barColor="bg-red-500" desc="力量與行動" />
+                <StatRow label="DEX" value={totalStats.dexterity} iconName="Zap" color="text-yellow-400" barColor="bg-yellow-500" desc="靈活與執行" />
+                <StatRow label="CON" value={totalStats.constitution} iconName="Shield" color="text-green-400" barColor="bg-green-500" desc="韌性與紀律" />
+                <StatRow label="INT" value={totalStats.intelligence} iconName="Activity" color="text-blue-400" barColor="bg-blue-400" desc="智慧與分析" />
+                <StatRow label="WIS" value={totalStats.wisdom} iconName="Star" color="text-purple-400" barColor="bg-purple-500" desc="感應與洞察" />
+                <StatRow label="CHA" value={totalStats.charisma} iconName="Sparkles" color="text-pink-400" barColor="bg-pink-500" desc="魅力與影響" />
+              </div>
+
+              {/* 顯示啟動的共鳴效果 */}
+              {activeResonances.length > 0 && (
+                <div className="mt-6 p-4 bg-gradient-to-r from-yellow-900/30 to-orange-900/30 rounded-2xl border border-yellow-500/30">
+                  <div className="flex items-center gap-2 mb-3">
+                    <SafeIcon name="Sparkles" className="w-4 h-4 text-yellow-400" />
+                    <h4 className="text-sm font-bold text-yellow-300">啟動的共鳴效果</h4>
+                  </div>
+                  <div className="space-y-2">
+                    {activeResonances.map(resonance => {
+                      return (
+                        <div key={resonance.domain} className="flex items-start gap-3 bg-black/20 p-3 rounded-xl">
+                          <div className={`p-1.5 bg-gradient-to-br ${resonance.color} rounded-lg`}>
+                            <SafeIcon name={resonance.iconName} className="w-3 h-3 text-white" />
+                          </div>
+                          <div className="flex-1">
+                            <div className="text-xs font-bold text-white">{resonance.name}</div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">{resonance.desc}</div>
+                            <div className="flex flex-wrap gap-1 mt-2">
+                              {Object.entries(resonance.bonus).map(([stat, value]) => (
+                                <span key={stat} className="text-[9px] bg-green-500/20 text-green-300 px-1.5 py-0.5 rounded border border-green-500/30">
+                                  +{value} {stat.toUpperCase().slice(0, 3)}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 關鍵字管理 */}
+            <div className="bg-gray-900/50 p-6 rounded-3xl border border-gray-800">
+              <button
+                onClick={() => setShowKwdMgmt(!showKwdMgmt)}
+                className="w-full flex items-center justify-between text-gray-300 hover:text-white transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  <SafeIcon name="Hexagon" className="w-5 h-5 text-indigo-400" />
+                  <span className="font-bold">AI 關鍵字規則管理</span>
+                </div>
+                <SafeIcon name="Zap" className={`w-4 h-4 transition-transform ${showKwdMgmt ? 'rotate-180' : ''}`} />
+              </button>
+
+              <AnimatePresence>
+                {showKwdMgmt && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden mt-4 space-y-4"
+                  >
+                    <div className="text-xs text-gray-500 leading-relaxed border-l-2 border-indigo-500 pl-3">
+                      在這裡您可以調整 AI 的萃取邏輯。新增關鍵字會讓該天賦在故事中更容易被識別。
+                    </div>
+
+                    <select
+                      className="w-full bg-gray-800 text-white p-3 rounded-xl border border-gray-700 outline-none focus:border-indigo-500"
+                      onChange={(e) => setEditingSkill(e.target.value)}
+                      value={editingSkill || ""}
+                    >
+                      <option value="" disabled>選擇要調整的天賦...</option>
+                      {Object.keys(talentDb).map(name => <option key={name} value={name}>{name}</option>)}
+                    </select>
+
+                    {editingSkill && talentDb[editingSkill] && (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap gap-2">
+                          {(talentDb[editingSkill].keywords || []).map((k, i) => (
+                            <span key={i} className="group relative text-[10px] bg-gray-800 text-indigo-300 px-2 py-1 rounded-md border border-indigo-500/30 flex items-center gap-1 cursor-pointer hover:bg-red-900/50 hover:border-red-500/50 hover:text-red-300 transition-all"
+                              onClick={() => handleRemoveKwd(k)}
+                              title="點擊刪除"
+                            >
+                              {k}
+                              <SafeIcon name="X" className="w-3 h-3 opacity-0 group-hover:opacity-100" />
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="新增關鍵字..."
+                            className="flex-1 bg-gray-800 text-white p-2 rounded-lg border border-gray-700 text-sm"
+                            value={newKwd}
+                            onChange={(e) => setNewKwd(e.target.value)}
+                            onKeyPress={(e) => e.key === 'Enter' && handleAddKwd()}
+                          />
+                          <button onClick={handleAddKwd} className="bg-indigo-600 p-2 rounded-lg text-white hover:bg-indigo-500">
+                            <SafeIcon name="Plus" className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Google Gemini API 設定 */}
+            <div className="bg-gray-900/50 p-6 rounded-3xl border border-gray-800">
+              <h3 className="text-white font-bold flex items-center gap-2 mb-4">
+                <SafeIcon name="Cpu" className="w-5 h-5 text-blue-400" />
+                AI 核心設定
+              </h3>
+              <div className="space-y-2">
+                <label className="text-xs text-gray-400">Google Gemini API Key (選填)</label>
+                <div className="relative">
+                  <input
+                    type={showKey ? "text" : "password"}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="輸入 Google Gemini API Key 以啟用深度分析..."
+                    className="w-full bg-gray-800 text-white p-3 pr-10 rounded-xl border border-gray-700 outline-none focus:border-blue-500 text-sm font-mono"
+                  />
+                  <button
+                    onClick={() => setShowKey(!showKey)}
+                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 hover:text-white"
+                  >
+                    <SafeIcon name={showKey ? "EyeOff" : "Eye"} className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between mt-2">
+                  <a
+                    href="https://aistudio.google.com/app/apikey"
+                    target="_blank"
+                    className="text-[10px] text-blue-400 hover:text-blue-300 flex items-center gap-1 underline underline-offset-2"
+                  >
+                    <SafeIcon name="ExternalLink" className="w-3 h-3" /> 如何取得免費 Key？
+                  </a>
+
+                  <label className="flex items-center gap-2 cursor-pointer group">
+                    <input
+                      type="checkbox"
+                      checked={sessionOnly}
+                      onChange={(e) => setSessionOnly(e.target.checked)}
+                      className="w-3 h-3 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-blue-500"
+                    />
+                    <span className="text-[10px] text-gray-500 group-hover:text-gray-300 transition-colors">僅暫存本次 (不儲存)</span>
+                  </label>
+                </div>
+
+                <p className="text-[10px] text-gray-500 mt-2 leading-relaxed border-t border-gray-800 pt-2">
+                  * 若未設定，系統將使用內建的 <strong className="text-gray-400">關鍵字比對引擎</strong> (完全免費)。
+                  <br />
+                  * 啟用 Key 後將解鎖 <strong className="text-blue-400">Gemini 1.5 Flash</strong> 深度語意分析。
+                  <br />
+                  * API Key 僅在您的瀏覽器端運行，我們不會儲存任何資料。
+                </p>
+              </div>
+            </div>
+
+            <button onClick={resetData} className="w-full py-4 text-red-500/50 hover:text-red-500 text-xs transition-colors flex items-center justify-center gap-2">
+              <SafeIcon name="Trash2" className="w-4 h-4" /> 抹除此生的記憶 (重置)
+            </button>
+          </div >
+        );
+      };
+
+      return (
+        <div className="min-h-screen bg-gray-950 text-gray-100 pb-20 md:pb-0">
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            style={{ display: 'none' }}
+            accept=".json"
+          />
+          <div className="max-w-md mx-auto min-h-screen flex flex-col bg-gray-900/50 shadow-2xl">
+            <header className="p-5 border-b border-gray-800 bg-gray-900 sticky top-0 z-20 flex items-center justify-between">
+              <h1 className="text-2xl font-black bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 tracking-tighter">
+                VOCATION <span className="text-white text-base opacity-50">SEEKER</span>
+              </h1>
+              <span className="text-[10px] text-gray-500 border border-gray-700 px-1 rounded">V1.3</span>
+            </header>
+
+            <main className="flex-1 p-5 overflow-y-auto">
+              {activeTab === 'input' && renderInputSection()}
+              {activeTab === 'tree' && renderSkillTree()}
+              {activeTab === 'timeline' && renderTimeline()}
+              {activeTab === 'char' && renderCharacter()}
+            </main>
+
+            {/* 全域懸浮說明層 */}
+            <AnimatePresence mode="wait">
+              {hoveredSkill && (
+                <SkillTooltip
+                  skill={hoveredSkill}
+                  anchorRect={hoveredSkill.rect}
+                  activeResonances={activeResonances}
+                />
+              )}
+            </AnimatePresence>
+
+            <nav className="p-4 bg-gray-900 border-t border-gray-800 flex justify-around">
+              <NavBtn id="input" iconName="Sparkles" label="萃取" active={activeTab === 'input'} onClick={() => setActiveTab('input')} />
+              <NavBtn id="tree" iconName="Brain" label="天賦樹" active={activeTab === 'tree'} onClick={() => setActiveTab('tree')} />
+              <NavBtn id="timeline" iconName="History" label="時間軸" active={activeTab === 'timeline'} onClick={() => setActiveTab('timeline')} />
+              <NavBtn id="char" iconName="User" label="角色卡" active={activeTab === 'char'} onClick={() => setActiveTab('char')} />
+            </nav>
+
+            {notification && (
+              <div className={`fixed bottom-24 left-1/2 transform -translate-x-1/2 px-6 py-3 rounded-full shadow-2xl border flex items-center gap-2 animate-bounce-in z-50 ${notification.type === 'error' ? 'bg-red-900/90 border-red-500' : 'bg-emerald-900/90 border-emerald-500'}`}>
+                <span className="font-bold text-sm whitespace-nowrap">{notification.msg}</span>
+              </div>
+            )}
+          </div>
+          {/* 背景裝飾 */}
+          <div className="fixed inset-0 pointer-events-none z-[-1] overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-900/20 via-gray-950 to-gray-950"></div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+
+</html>
